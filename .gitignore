@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+/data/
+/eval/output/
+/eval/dataset/
+*.db
+.venv/
+/eval/fonts/*.ttf
+/models/
