@@ -25,7 +25,7 @@ from ..models import (Answer, AnswerKey, Assignment, AuditLog, Document, Layout,
 from ..processing import align as align_mod
 from ..processing.documents import DocumentError, encode_jpg, encode_png, load_document
 from ..processing.enhance import normalize_page
-from ..processing.extract import Extraction, crop, extract_answer, level_for
+from ..processing.extract import Extraction, apply_page_trust, crop, extract_answer, level_for
 from ..processing.layout import analyze_layout
 from ..processing.ocr import recognize_field
 from ..processing.quality import assess
@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 DEFAULT_SETTINGS = {
     "unanswered_zero": True,       # unanswered questions receive 0 points
     "review_medium": False,        # medium-confidence answers must be reviewed (not just highlighted)
+    "review_wrong_handwriting": True,  # handwritten answers graded wrong must be confirmed by the teacher
     "feedback_enabled": False,     # produce student feedback reports
     "show_correct_answers": True,  # feedback reports include the correct answers
     "save_layout": True,           # remember confirmed layouts for reuse
@@ -431,16 +432,11 @@ def grade_submission(db: Session, sub: Submission, key: AnswerKey, assignment: A
                 tpl = None  # a filled-in key cannot be subtracted from written answers
             ex = extract_answer(g, region, q.qtype, tpl, multi=isinstance(q.correct_answer, list) and q.qtype == "multiple_choice")
             # alignment / page quality reduce trust in the reading
-            if info.get("method") in ("resize", "detected"):
-                ex.confidence = min(ex.confidence, 0.6)
-                if ex.level not in ("blank", "unreadable"):
-                    ex.level = level_for(ex.confidence)
-            if info.get("quality", {}).get("level") == "unusable" and ex.level not in ("unreadable",):
-                ex.confidence = min(ex.confidence, 0.5)
-                ex.level = "low" if ex.level != "blank" else "low"
+            ex = apply_page_trust(ex, info.get("method"), info.get("quality"))
         level = ex.level
         res = grade(_spec(q), ex.value, "high" if level == "blank" else level, settings["unanswered_zero"])
-        state, reasons = review_decision(level, ex.confidence, res, settings["review_medium"])
+        state, reasons = review_decision(level, ex.confidence, res, settings["review_medium"], handwritten=ex.method != "choice",
+                                         review_wrong_handwriting=settings["review_wrong_handwriting"])
         if region and region.get("fallback"):
             reasons.append("Answer area was estimated (no answer line or box was found).")
         crop_rel = _save_crop(owner_id, g, (region or {}).get("box") or (region or {}).get("cell")) if (g is not None and region) else None
@@ -516,7 +512,13 @@ def regrade_submission(db: Session, sub: Submission, key: AnswerKey, assignment:
             continue
         level = a.confidence_level
         res = grade(_spec(q), a.extracted, "high" if level == "blank" else level, settings["unanswered_zero"])
-        state, reasons = review_decision(level, a.recognition_confidence or 0.0, res, settings["review_medium"])
+        if a.review_state == "confirmed":
+            # the teacher already verified this reading; only a grading problem can reopen it
+            state, reasons = review_decision("high", 1.0, res, settings["review_medium"])
+        else:
+            state, reasons = review_decision(level, a.recognition_confidence or 0.0, res, settings["review_medium"],
+                                             handwritten=a.extraction_method not in ("choice", "teacher"),
+                                             review_wrong_handwriting=settings["review_wrong_handwriting"])
         if a.review_state == "confirmed" and state != "required":
             state = "confirmed"
         a.status, a.points_awarded, a.max_points = res.status, res.points, res.max_points

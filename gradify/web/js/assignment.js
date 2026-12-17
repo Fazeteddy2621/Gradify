@@ -43,7 +43,8 @@ function renderDetails({ a, body }) {
   const s = a.settings;
   const toggles = [
     ["unanswered_zero", "Unanswered questions receive zero points", "If off, blank answers are sent to you for a decision."],
-    ["review_medium", "Require review of medium-confidence answers", "By default they are graded and highlighted; turn on to require confirmation."],
+    ["review_wrong_handwriting", "Confirm handwritten answers that are graded wrong", "Misreadings usually look like wrong answers, so you check those; handwriting that matches the key is accepted."],
+    ["review_medium", "Require review of medium-confidence bubble marks", "Medium-confidence handwriting always needs review; for marks, they are highlighted by default."],
     ["feedback_enabled", "Create student feedback reports", "Students only see feedback after you finalize and release it."],
     ["show_correct_answers", "Show correct answers in student feedback", ""],
     ["save_layout", "Remember confirmed worksheet layouts", "Re-uploading the same worksheet later reuses your confirmed answer regions."],

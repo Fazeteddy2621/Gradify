@@ -16,8 +16,13 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import threading
+
+# Tesseract spawns OpenMP threads per call; with several workers that oversubscribes the CPU badly.
+# One thread per call and parallelism across pages is much faster overall.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Optional

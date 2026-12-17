@@ -52,7 +52,7 @@ No generative-AI or paid API is used anywhere.
 * **Handwriting.** Tesseract is trained for print. Handwritten free text will
   frequently be misread; Gradify therefore marks handwriting results with low
   confidence and routes them to review. Best free upgrade: TrOCR
-  (`microsoft/trocr-base-handwritten`, CPU-feasible, ~1 s/field) — it needs
+  (`microsoft/trocr-base-handwritten`, runs on CPU; its speed has not been measured here) — it needs
   `huggingface.co`, which this build environment cannot reach, so it is left as
   a drop-in backend for deployment.
 * **Bubbles/checkboxes** are reliable with CV alone (they don't need OCR).
@@ -71,3 +71,5 @@ No generative-AI or paid API is used anywhere.
 Phase 1 Foundation → Phase 2 Recognition → Phase 3 Grading → Phase 4 Review →
 Phase 5 Batch → Phase 6 Analytics/Exports/Feedback → Phase 7 Evaluation.
 See `docs/ARCHITECTURE.md` for the module layout and data flow.
+
+**Status (2026-12-17):** all seven phases are implemented. Measured results are in `docs/EVALUATION.md`.

@@ -179,3 +179,39 @@ def test_review_policy():
     # high OCR confidence but a grading doubt still goes to review
     near = grade(q(correct="Shakespeare"), "Shakespear")
     assert review_decision("high", 0.95, near)[0] == "required"
+
+
+def test_medium_confidence_handwriting_requires_review():
+    from gradify.grading.engine import QuestionSpec, grade, review_decision
+
+    spec = QuestionSpec(number="1", qtype="short_answer", correct="Paris")
+    res = grade(spec, "Paric", "medium")
+    assert review_decision("medium", 0.76, res, handwritten=True)[0] == "required"
+    mc = grade(QuestionSpec(number="2", qtype="multiple_choice", correct="B", options=["A", "B"]), "B", "medium")
+    assert review_decision("medium", 0.8, mc, handwritten=False)[0] == "flagged"
+
+
+def test_blurry_page_distrusts_blank_and_handwriting():
+    from gradify.processing.extract import Extraction, apply_page_trust
+
+    blurry = {"level": "warning", "issues": [{"code": "blurry", "severity": "warning"}]}
+    blank = apply_page_trust(Extraction(None, "", 0.95, "blank", "text"), "homography", blurry)
+    assert blank.level == "low"
+    text = apply_page_trust(Extraction("81", "81", 0.97, "high", "text"), "homography", blurry)
+    assert text.level == "low"
+    mark = apply_page_trust(Extraction("B", "B", 0.99, "high", "choice"), "homography", blurry)
+    assert mark.level == "medium"
+    clean = apply_page_trust(Extraction(None, "", 0.95, "blank", "text"), "homography", {"level": "good", "issues": []})
+    assert clean.level == "blank"
+
+
+def test_wrong_handwriting_needs_confirmation_but_matching_key_is_accepted():
+    from gradify.grading.engine import QuestionSpec, grade, review_decision
+
+    spec = QuestionSpec(number="1", qtype="numeric", correct="15")
+    wrong = grade(spec, "75", "high")
+    right = grade(spec, "15", "high")
+    assert review_decision("high", 0.98, wrong, handwritten=True)[0] == "required"
+    assert review_decision("high", 0.98, right, handwritten=True)[0] == "auto"
+    assert review_decision("high", 0.98, wrong, handwritten=True, review_wrong_handwriting=False)[0] == "auto"
+    assert review_decision("high", 0.98, wrong, handwritten=False)[0] == "auto"  # a filled bubble

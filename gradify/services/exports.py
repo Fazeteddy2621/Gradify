@@ -107,7 +107,7 @@ def to_xlsx(a: Assignment, finalized_only: bool) -> bytes:
             c.fill = fill
             c.alignment = Alignment(wrap_text=True, vertical="top")
         for r in rows:
-            sh.append([("'" + c) if isinstance(c, str) and c[:1] == "=" else c for c in r])
+            sh.append([("'" + c) if isinstance(c, str) and c[:1] in ("=", "+", "-", "@") and not _is_number(c) else c for c in r])
         sh.freeze_panes = "B2"
         for i, h in enumerate(header, 1):
             sh.column_dimensions[sh.cell(1, i).column_letter].width = max(10, min(40, len(str(h)) + 4))

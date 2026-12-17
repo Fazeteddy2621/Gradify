@@ -185,7 +185,9 @@ def update_answer(body: AnswerPatch, ans: Answer = Depends(own_answer), db: Sess
         res = grade(pipeline._spec(q), ans.extracted, ans.confidence_level if ans.confidence_level != "blank" else "high",
                     settings["unanswered_zero"])
         from ..grading.engine import review_decision
-        state, reasons = review_decision(ans.confidence_level, ans.recognition_confidence or 0, res, settings["review_medium"])
+        state, reasons = review_decision(ans.confidence_level, ans.recognition_confidence or 0, res, settings["review_medium"],
+                                         handwritten=ans.extraction_method not in ("choice", "teacher"),
+                                         review_wrong_handwriting=settings["review_wrong_handwriting"])
         ans.status, ans.points_awarded, ans.max_points = res.status, res.points, res.max_points
         ans.grading_method, ans.grading_reason = res.method, res.reason
         ans.review_state, ans.review_reasons = state, reasons

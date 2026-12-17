@@ -91,7 +91,7 @@ def update_assignment(body: AssignmentPatch, a: Assignment = Depends(own_assignm
         a.retention_days = body.retention_days
     if body.settings is not None:
         new = {**(a.settings or {}), **_clean_settings(body.settings)}
-        regrade = any(new.get(k) != (a.settings or {}).get(k) for k in ("unanswered_zero", "review_medium"))
+        regrade = any(new.get(k) != (a.settings or {}).get(k) for k in ("unanswered_zero", "review_medium", "review_wrong_handwriting"))
         a.settings = new
     a.updated_at = utcnow()
     pipeline.audit(db, user.id, "assignment.update", a.id, before=before, after={"title": a.title, "settings": a.settings})

@@ -159,12 +159,16 @@ def _remove_form_lines(gray: np.ndarray) -> np.ndarray:
     k = max(15, w // 6)
     horiz = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, 1)))
     vert = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15, gray.shape[0] * 3 // 4))))
+    # box edges sit near the sides of the crop; a tall stroke in the middle is handwriting (e.g. "1")
+    m = int(0.15 * w)
+    vert[:, m:w - m] = 0
     lines = cv2.dilate(cv2.bitwise_or(horiz, vert), np.ones((3, 3), np.uint8))
     # Strokes that leave the line band are handwriting: keep the line pixels directly above/below them.
     off_line = ((bw > 0) & (lines == 0)).astype(np.uint8)
     keep_h = cv2.dilate(off_line, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 9)))
     keep_v = cv2.dilate(off_line, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3)))
-    keep = np.where(horiz > 0, keep_h, 0) | np.where(vert > 0, keep_v, 0)
+    k3 = np.ones((3, 3), np.uint8)
+    keep = np.where(cv2.dilate(horiz, k3) > 0, keep_h, 0) | np.where(cv2.dilate(vert, k3) > 0, keep_v, 0)
     out = gray.copy()
     out[(lines > 0) & (keep == 0)] = 255
     return out
@@ -184,6 +188,18 @@ def clean_text_crop(student: np.ndarray, template: Optional[np.ndarray]) -> np.n
         if stats[i, cv2.CC_STAT_AREA] < 12:
             out[lab == i] = 255
     return out
+
+
+def has_stroke(gray: np.ndarray) -> bool:
+    """True if the crop holds at least one pen-stroke-sized mark (e.g. a small "1" or "-"), however little ink."""
+    ink = (gray < INK_LEVEL).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    h = gray.shape[0]
+    for i in range(1, n):
+        x, y, w, hh, area = stats[i]
+        if area >= 20 and (hh >= max(8, 0.2 * h) or w >= max(10, 0.1 * h * 2)):
+            return True
+    return False
 
 
 def ink_amount(gray: np.ndarray) -> float:
@@ -219,7 +235,8 @@ def extract_text(gray: np.ndarray, region: dict[str, Any], qtype: str,
         t = crop(template, b) if template is not None else None
         c = clean_text_crop(s, t)
         ink = ink_amount(c)
-        if ink < 0.004:
+        stroke = has_stroke(c)
+        if ink < 0.004 and not stroke:
             values.append(None)
             confs.append(0.95 if ink < 0.002 else 0.7)
             details.append({"ink": round(ink, 4), "blank": True})
@@ -258,3 +275,32 @@ def extract_answer(gray: np.ndarray, region: Optional[dict[str, Any]], qtype: st
     if region.get("kind") == "choice":
         return extract_choice(gray, region, multi=multi, template=template)
     return extract_text(gray, region, qtype, template)
+
+
+# ------------------------------------------------------------------ page-level trust
+
+def apply_page_trust(ex: Extraction, align_method: str | None, quality: dict | None) -> Extraction:
+    """Lower confidence in a reading when the page itself is unreliable.
+
+    * unusable page                      -> every non-blank reading becomes low (teacher must check)
+    * blurry / low-resolution warning    -> handwriting becomes low; marks are capped at medium;
+                                            blanks are no longer trusted
+    * approximate alignment              -> capped at medium
+    Otherwise a clear blank stays blank.
+    """
+    quality = quality or {}
+    codes = {i.get("code") for i in quality.get("issues", []) if i.get("severity") in ("warning", "error")}
+    level = quality.get("level")
+    cap = 1.0
+    if align_method in ("resize", "detected"):
+        cap = min(cap, 0.6)
+    if codes & {"blurry", "low_resolution"}:
+        cap = min(cap, 0.75 if ex.method == "choice" else 0.5)
+    if level == "unusable":
+        cap = min(cap, 0.5)
+    # On a blurry or low-resolution page faint writing can vanish, so "blank" is not trustworthy either.
+    blank_ok = level != "unusable" and not (codes & {"blurry", "low_resolution"})
+    if cap < 1.0 and ex.level != "unreadable" and (ex.level != "blank" or not blank_ok):
+        ex.confidence = min(ex.confidence, cap)
+        ex.level = level_for(ex.confidence)
+    return ex

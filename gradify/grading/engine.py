@@ -294,12 +294,13 @@ def grade(spec: QuestionSpec, response: Any, recognition_level: str = "high", un
 # ------------------------------------------------------------------ review policy
 
 def review_decision(recognition_level: str, recognition_confidence: float, result: GradeResult,
-                    review_medium: bool = False) -> tuple[str, list[str]]:
+                    review_medium: bool = False, handwritten: bool = False,
+                    review_wrong_handwriting: bool = True) -> tuple[str, list[str]]:
     """Decide the review state for an answer.
 
     Returns (state, reasons) where state is:
       auto      – confident; no action needed
-      flagged   – graded, but highlighted for a quick look
+      flagged   – graded, but highlighted for a quick look (marked bubbles/boxes only)
       required  – must be confirmed by the teacher before finalising
     """
     reasons = list(result.review_reasons)
@@ -312,10 +313,17 @@ def review_decision(recognition_level: str, recognition_confidence: float, resul
         state = "required"
         reasons.insert(0, "Looks blank, but there are faint marks.")
     elif recognition_level == "medium":
-        state = "required" if review_medium else "flagged"
-        reasons.insert(0, "Medium recognition confidence.")
+        # Handwriting read with medium confidence is never accepted without the teacher (it is often a
+        # plausible misreading, e.g. "Paric" for "Paris"); medium-confidence bubble marks are only highlighted.
+        state = "required" if (review_medium or handwritten) else "flagged"
+        reasons.insert(0, "Handwriting read with medium confidence — please check." if handwritten else "Medium recognition confidence.")
     if result.status == "needs_review":
         state = "required"
+    elif handwritten and review_wrong_handwriting and result.status in ("incorrect", "partial") and state != "required":
+        # A misreading rarely turns into exactly the right answer, but easily into a wrong one. So handwriting
+        # that grades as wrong is confirmed by the teacher; handwriting matching the key is accepted.
+        state = "required"
+        reasons.insert(0, "Handwritten answer graded as incorrect — confirm it was read correctly.")
     elif result.review_reasons and state == "auto":
         state = "required" if result.confidence < 0.6 else "flagged"
     return state, reasons
