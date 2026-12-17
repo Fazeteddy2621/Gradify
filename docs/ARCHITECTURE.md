@@ -30,7 +30,11 @@ browser (gradify/web)  ──HTTPS/JSON──▶  FastAPI (gradify/api)
    - *choice:* fill ratio of each option compared with the same option on the blank template. Ambiguous or light marks lower the confidence.
    - *text:* removes printed lines (keeping strokes that cross them) and subtracts the template's printed ink. If no pen stroke is found the answer is blank; otherwise the recognizers run.
    - *page trust:* `apply_page_trust` lowers confidence on blurry, low-resolution or approximately aligned pages.
-8. **Recognize** (`processing/ocr.py`, `processing/digits.py`): Tesseract (LSTM) with character whitelists for each answer type, plus a local digit classifier for numbers: NumPy HOG features → PCA → k-nearest neighbours, trained on public MNIST. When both engines agree, confidence rises; when they disagree, it is capped at *low*.
+8. **Recognize** (`processing/ocr.py`, `processing/digits.py`, `processing/trocr.py`): each answer kind uses the engines measured to help it.
+   - **Numbers:** a local digit classifier (NumPy HOG features → PCA → k-nearest neighbours, trained on public MNIST) plus Tesseract with a digit whitelist.
+   - **Words, letters, True/False:** TrOCR-small (Microsoft's transformer handwriting model; ONNX Runtime, quantized, one thread, decoding constrained to the allowed characters) plus Tesseract. Its confidence is the lowest token probability in the reading.
+
+   When engines agree, confidence rises; when they disagree, it is capped at *low* and the teacher sees the reading.
 9. **Grade** (`grading/engine.py`): deterministic rules for each question type. Numeric parsing (`grading/numeric.py`) handles integers, decimals, thousands separators, fractions, mixed numbers, percentages, `x = 5` and safe arithmetic (via the AST, never `eval`), with absolute or relative tolerance.
 10. **Review decision** (`engine.review_decision`):
     - `required`: low or unreadable recognition; medium-confidence handwriting; handwriting graded wrong (setting, on by default); subjective questions; a missing key answer.

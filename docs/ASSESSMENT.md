@@ -49,12 +49,10 @@ No generative-AI or paid API is used anywhere.
 
 ## 5. Technical limitations (honest)
 
-* **Handwriting.** Tesseract is trained for print. Handwritten free text will
-  frequently be misread; Gradify therefore marks handwriting results with low
-  confidence and routes them to review. Best free upgrade: TrOCR
-  (`microsoft/trocr-base-handwritten`, runs on CPU; its speed has not been measured here) — it needs
-  `huggingface.co`, which this build environment cannot reach, so it is left as
-  a drop-in backend for deployment.
+* **Handwriting.** Tesseract is trained for print, so handwritten words were often misread. TrOCR-small
+  (Microsoft, MIT license) is now integrated and runs locally through ONNX Runtime; it reads handwritten
+  words much better (see `docs/EVALUATION.md`). Handwriting is still never trusted blindly: low or
+  medium confidence, or an answer graded wrong, goes to the teacher.
 * **Bubbles/checkboxes** are reliable with CV alone (they don't need OCR).
 * **Arbitrary layouts.** Automatic layout detection is a proposal, not truth:
   the teacher confirms regions once per worksheet, then Gradify reuses them

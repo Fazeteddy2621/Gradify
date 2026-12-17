@@ -43,7 +43,7 @@ class Settings:
     run_worker: bool = field(default_factory=lambda: _env_bool("GRADIFY_RUN_WORKER", True))
     worker_threads: int = field(default_factory=lambda: _env_int("GRADIFY_WORKER_THREADS", 1))
     # Recognition backends, comma separated, in order of preference for handwriting
-    handwriting_backends: str = field(default_factory=lambda: os.environ.get("GRADIFY_HANDWRITING_BACKENDS", "digits,tesseract"))
+    handwriting_backends: str = field(default_factory=lambda: os.environ.get("GRADIFY_HANDWRITING_BACKENDS", "digits,trocr,tesseract"))
 
     def __post_init__(self) -> None:
         if not self.database_url:

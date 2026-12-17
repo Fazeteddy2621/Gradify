@@ -138,6 +138,8 @@ class DigitCNNRecognizer(Recognizer):
         labs, votes = knn_predict(X, y, feats.astype(np.float32), self.K)
         return [(int(a), float(b)) for a, b in zip(labs, votes)]
 
+    kinds = {"number"}
+
     def recognize(self, gray: np.ndarray, kind: str = "text") -> Optional[Recognition]:
         if kind != "number":
             return None

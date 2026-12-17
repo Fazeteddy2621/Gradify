@@ -123,6 +123,7 @@ def prepare_crop(gray: np.ndarray, target_height: int = 48) -> np.ndarray:
 
 class Recognizer:
     name = "base"
+    kinds: Optional[set[str]] = None  # answer kinds this engine is used for (None = all)
 
     def available(self) -> bool:
         return True
@@ -238,6 +239,9 @@ def get_recognizers() -> list[Recognizer]:
             "digits": DigitCNNRecognizer(),
             "easyocr": EasyOCRRecognizer(),
         }
+        from .trocr import TrOCRRecognizer
+
+        pool["trocr"] = TrOCRRecognizer("small")
         order = [s.strip() for s in settings.handwriting_backends.split(",") if s.strip()]
         if "tesseract" not in order:
             order.append("tesseract")
@@ -253,7 +257,7 @@ def recognize_field(gray: np.ndarray, kind: str = "text") -> Recognition:
     """
     results: list[Recognition] = []
     for r in get_recognizers():
-        if r.name == "digits" and kind != "number":
+        if r.kinds is not None and kind not in r.kinds:
             continue
         try:
             out = r.recognize(gray, kind)

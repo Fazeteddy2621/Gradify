@@ -2,7 +2,7 @@
 
 Gradify grades worksheets automatically for teachers. You upload a blank or filled-in answer key and then student work as scans, phone photos or PDFs. Gradify finds the questions, reads each student's answers, grades the ones it can read confidently and sends everything else to the teacher. Nothing is finalized until the teacher says so.
 
-All recognition runs locally with traditional computer vision and OCR: OpenCV, Tesseract and a small digit classifier in NumPy. Gradify calls no generative-AI or other paid API, and it runs on a CPU.
+All recognition runs locally: OpenCV for page analysis, Tesseract OCR, a small digit classifier in NumPy, and Microsoft's TrOCR handwriting model run with ONNX Runtime. Gradify calls no generative-AI or other paid API, and it runs on a CPU.
 
 ```
 Dashboard → Create assignment → Answer key → Student work → Review → Results & export
@@ -37,10 +37,11 @@ Requires Python 3.11+ and Tesseract 5.
 sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd   # macOS: brew install tesseract
 pip install -r requirements.txt
 python -m eval.train_digits          # one-time: trains the local digit recognizer on public MNIST (~1 min)
+python -m gradify.processing.trocr --download small   # one-time: TrOCR handwriting model (~63 MB, MIT license)
 uvicorn gradify.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000 and create an account. Without the digit model (`models/digits_knn.npz`), Gradify falls back to Tesseract alone for handwritten numbers, which is noticeably less accurate (see the evaluation).
+Open http://127.0.0.1:8000 and create an account. Both models are optional but recommended. Without the digit model (`models/digits_knn.npz`), handwritten numbers are read by Tesseract alone. Without TrOCR (`models/trocr-small-handwritten/`), handwritten words and letters are read by Tesseract alone. Both fallbacks are noticeably less accurate and send more answers to review (see the evaluation).
 
 ### Configuration (environment variables)
 
@@ -53,7 +54,7 @@ Open http://127.0.0.1:8000 and create an account. Without the digit model (`mode
 | `GRADIFY_MAX_UPLOAD_MB` / `GRADIFY_MAX_PAGES` | `40` / `200` | Upload limits |
 | `GRADIFY_RETENTION_DAYS` | `365` | Default for deleting uploaded documents (grades are kept) |
 | `GRADIFY_WORKER_THREADS` | `1` | Parallel grading jobs; with PostgreSQL, raise this to about the number of CPU cores |
-| `GRADIFY_HANDWRITING_BACKENDS` | `digits,tesseract` | Recognizers to combine. `easyocr` is supported if installed |
+| `GRADIFY_HANDWRITING_BACKENDS` | `digits,trocr,tesseract` | Recognizers to combine (each one is used only if its model is present). `easyocr` is supported if installed |
 
 In production, put Gradify behind a TLS reverse proxy (nginx or Caddy), set `GRADIFY_SECURE_COOKIES=1` and back up the data directory.
 
@@ -72,7 +73,7 @@ The current measured results are in [docs/EVALUATION.md](docs/EVALUATION.md). Re
 
 **Nothing is required.** Everything runs on one CPU machine. Optional upgrades:
 
-- **Handwriting:** a pretrained handwriting model such as TrOCR (downloaded from Hugging Face) or PaddleOCR would improve handwritten words. It runs locally but needs a one-time model download, and a GPU makes it faster. The recognizer interface (`gradify/processing/ocr.py`) is ready for another backend.
+- **Handwriting:** TrOCR-small is included and runs on the CPU, at about 0.3 s per handwritten word. Its one-time download comes from huggingface.co and its file server (us.aws.cdn.hf.co). Larger handwriting models would need a GPU to be fast enough.
 - **Scale:** PostgreSQL plus more worker processes, or a separate worker machine, for many concurrent schools.
 
 ## Documentation
