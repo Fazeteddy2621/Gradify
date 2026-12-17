@@ -5,6 +5,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -112,7 +113,10 @@ def delete_assignment(a: Assignment = Depends(own_assignment), db: Session = Dep
     for j in db.scalars(select(Job).where(Job.assignment_id == a.id)).all():
         db.delete(j)
     pipeline.audit(db, user.id, "assignment.delete", a.id, before={"title": a.title})
-    db.delete(a)
+    aid = a.id
+    db.commit()  # persist the audit entry before detaching objects
+    db.expunge_all()
+    db.execute(sql_delete(Assignment).where(Assignment.id == aid))  # DB cascades to all child rows
     db.commit()
     return {"ok": True}
 

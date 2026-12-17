@@ -59,8 +59,8 @@ class Assignment(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     answer_key: Mapped[Optional["AnswerKey"]] = relationship(back_populates="assignment", uselist=False, cascade="all, delete-orphan")
-    submissions: Mapped[list["Submission"]] = relationship(back_populates="assignment", cascade="all, delete-orphan", order_by="Submission.created_at")
-    documents: Mapped[list["Document"]] = relationship(back_populates="assignment", cascade="all, delete-orphan")
+    submissions: Mapped[list["Submission"]] = relationship(back_populates="assignment", cascade="all, delete-orphan", passive_deletes=True, order_by="Submission.created_at")
+    documents: Mapped[list["Document"]] = relationship(back_populates="assignment", cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Document(Base):
@@ -81,7 +81,7 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     assignment: Mapped[Optional[Assignment]] = relationship(back_populates="documents")
-    pages: Mapped[list["Page"]] = relationship(back_populates="document", cascade="all, delete-orphan", order_by="Page.index")
+    pages: Mapped[list["Page"]] = relationship(back_populates="document", cascade="all, delete-orphan", passive_deletes=True, order_by="Page.index")
 
 
 class Page(Base):
@@ -130,7 +130,7 @@ class AnswerKey(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     assignment: Mapped[Assignment] = relationship(back_populates="answer_key")
-    questions: Mapped[list["Question"]] = relationship(back_populates="answer_key", cascade="all, delete-orphan", order_by="Question.order")
+    questions: Mapped[list["Question"]] = relationship(back_populates="answer_key", cascade="all, delete-orphan", passive_deletes=True, order_by="Question.order")
 
 
 class Question(Base):
@@ -191,7 +191,7 @@ class Submission(Base):
     processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     assignment: Mapped[Assignment] = relationship(back_populates="submissions")
-    answers: Mapped[list["Answer"]] = relationship(back_populates="submission", cascade="all, delete-orphan")
+    answers: Mapped[list["Answer"]] = relationship(back_populates="submission", cascade="all, delete-orphan", passive_deletes=True)
 
     @property
     def percentage(self) -> Optional[float]:
