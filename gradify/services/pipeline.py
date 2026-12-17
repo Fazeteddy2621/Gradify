@@ -226,11 +226,13 @@ def analyze_key_document(db: Session, assignment: Assignment, doc: Document, pro
         qtype = d["qtype"]
         if qtype == "short_answer" and value is not None and _looks_numeric(value):
             qtype = "numeric"
+        hints = [*(d.get("detection_notes") or []), *([note] if note else [])]
+        region = {**d["region"], "detection_notes": hints} if hints else d["region"]
         q = Question(answer_key_id=key.id, number=num, order=order, qtype=qtype, options=d.get("options") or [],
-                     correct_answer=value, region=d["region"], detection_confidence=d.get("detection_confidence"),
+                     correct_answer=value, region=region, detection_confidence=d.get("detection_confidence"),
                      points=float(d.get("points", 1.0)), partial_credit=bool(d.get("partial_credit", qtype == "fill_blank")),
                      tolerance=float(d.get("tolerance", 0.0)), tolerance_type=d.get("tolerance_type", "absolute"),
-                     notes="\n".join([*(d.get("detection_notes") or []), *([note] if note else [])]) or None)
+                     notes=None)
         db.add(q)
     key.template_has_answers = any_answers
     report["detected_questions"] = len(seen)

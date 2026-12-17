@@ -153,18 +153,20 @@ def extract_choice(gray: np.ndarray, region: dict[str, Any], multi: bool = False
 # ------------------------------------------------------------------ text
 
 def _remove_form_lines(gray: np.ndarray) -> np.ndarray:
+    """Erase printed answer lines/box edges but keep handwriting strokes that cross or sit on them."""
     bw = (gray < INK_LEVEL).astype(np.uint8) * 255
     w = gray.shape[1]
     k = max(15, w // 6)
     horiz = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, 1)))
     vert = cv2.morphologyEx(bw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15, gray.shape[0] * 3 // 4))))
     lines = cv2.dilate(cv2.bitwise_or(horiz, vert), np.ones((3, 3), np.uint8))
+    # Strokes that leave the line band are handwriting: keep the line pixels directly above/below them.
+    off_line = ((bw > 0) & (lines == 0)).astype(np.uint8)
+    keep_h = cv2.dilate(off_line, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 9)))
+    keep_v = cv2.dilate(off_line, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3)))
+    keep = np.where(horiz > 0, keep_h, 0) | np.where(vert > 0, keep_v, 0)
     out = gray.copy()
-    out[lines > 0] = 255
-    # repair strokes that crossed the line: close small vertical gaps
-    ink = (out < INK_LEVEL).astype(np.uint8)
-    closed = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (1, 5)))
-    out[(closed > 0) & (ink == 0) & (lines > 0)] = 60
+    out[(lines > 0) & (keep == 0)] = 255
     return out
 
 

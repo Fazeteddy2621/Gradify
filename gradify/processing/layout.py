@@ -505,6 +505,17 @@ def estimate_text_height(bw: np.ndarray) -> float:
 
 # ------------------------------------------------------------------ main
 
+MATH_PROMPT = re.compile(r"^[\s\d.,+\-\u2212\u00d7\u00f7xX*/()^%=]+$")
+
+
+def looks_like_math_prompt(text: str) -> bool:
+    """True for printed prompts such as "45 / 9 =" or "-6 + 2 =" (digits and operators only, ending in '=')."""
+    t = text.strip()
+    if not t or not any(c.isdigit() for c in t):
+        return False
+    return t.endswith("=") and bool(MATH_PROMPT.match(t))
+
+
 def analyze_layout(gray: np.ndarray, words: Optional[list[Word]] = None, page_index: int = 0) -> LayoutResult:
     H, W = gray.shape
     warnings: list[str] = []
@@ -668,6 +679,12 @@ def analyze_layout(gray: np.ndarray, words: Optional[list[Word]] = None, page_in
                 blanks.append(Box(l.x, int(l.y - 2.1 * text_h), l.w, int(2.1 * text_h + l.h + 0.3 * text_h)))
             region.update(kind="text", blanks=[b.norm(W, H) for b in blanks], box=union(blanks).norm(W, H))
             qtype = "fill_blank" if len(blanks) > 1 else "short_answer"
+            if len(blanks) == 1:
+                prompt = [w for w in words if cell.contains_pt(w.cx, w.cy) and w.x > q.box.x2 - 2
+                          and not any(b.contains_pt(w.cx, w.cy) for b in blanks) and w.cx < blanks[0].x + 0.2 * text_h]
+                if looks_like_math_prompt(" ".join(w.text for w in sorted(prompt, key=lambda w: w.x))):
+                    qtype = "numeric"
+                    reasons.append("The question looks like a calculation, so it is treated as a numeric answer.")
         else:
             # No explicit answer element: use the space right of the question text
             after = [w for w in q.words_after]
