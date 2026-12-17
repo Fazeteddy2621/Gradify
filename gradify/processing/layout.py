@@ -407,11 +407,52 @@ def drop_letter_marks(marks: list[Mark], words: list[Word], text_h: float) -> li
     return keep
 
 
+def read_number_token(crop: np.ndarray, hint: str = "") -> Optional[str]:
+    """Robustly OCR a short question-number token. Tesseract is unstable on
+    tiny crops, so several scales/modes are tried and the first reading that
+    looks like a question number wins."""
+    import pytesseract
+
+    if crop.size == 0:
+        return None
+    digits_only = None
+    for sc, psm in ((1, 7), (3, 7), (2, 7), (2, 8), (1, 8)):
+        c = cv2.copyMakeBorder(cv2.resize(crop, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC), 20, 20, 20, 20,
+                               cv2.BORDER_CONSTANT, value=255)
+        try:
+            t = pytesseract.image_to_string(c, config=f"--psm {psm} -c tessedit_char_whitelist=0123456789.):Qq").strip()
+        except Exception:
+            return None
+        if Q_RE.match(t):
+            return t
+        if digits_only is None and re.fullmatch(r"\d{1,3}", t):
+            digits_only = t
+    if digits_only and re.search(r"[.)]", hint):
+        return digits_only + "."
+    return None
+
+
+def infer_labels(labels: list[Optional[str]]) -> list[Optional[str]]:
+    """Fill labels hidden by a filled bubble using the labels that were read:
+    T/F pairs, or a consistent A, B, C… sequence."""
+    known = [(i, l) for i, l in enumerate(labels) if l]
+    if not known or len(known) == len(labels):
+        return labels
+    if len(labels) == 2 and all(l in ("T", "F") for _, l in known):
+        l0 = known[0][1]
+        other = "F" if l0 == "T" else "T"
+        return [l0 if i == known[0][0] else other for i in range(2)]
+    bases = {ord(l) - i for i, l in known if len(l) == 1 and l.isalpha()}
+    if len(bases) == 1:
+        b = bases.pop()
+        if b >= ord("A") and b + len(labels) - 1 <= ord("Z"):
+            return [chr(b + i) for i in range(len(labels))]
+    return labels
+
+
 def reread_margin_tokens(gray: np.ndarray, words: list[Word], qnums: list[QuestionNumber], W: int, text_h: float) -> bool:
     """Re-read row-starting tokens that sit in a question-number column but
     did not parse (e.g. "1." read as "1.0" or "l."). Returns True if any changed."""
-    import pytesseract
-
     xs = [q.box.x for q in qnums if q.conf_strong]
     if len(xs) < 2:
         return False
@@ -425,18 +466,26 @@ def reread_margin_tokens(gray: np.ndarray, words: list[Word], qnums: list[Questi
             continue
         if w.w > 4 * text_h or Q_RE.match(w.text):
             continue
+        if not re.match(r"^[\(\.\dQqlIi|]", w.text):
+            continue
         row_left = [o for o in words if o is not w and abs(o.cy - w.cy) < 0.6 * text_h and o.x + o.w <= w.x + 2
                     and w.x - (o.x + o.w) < 2.5 * text_h]
         if row_left:
             continue
-        crop = gray[max(0, w.y - 6): w.y + w.h + 6, max(0, w.x - 6): w.x + w.w + 6]
-        crop = cv2.copyMakeBorder(cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), 20, 20, 20, 20,
-                                  cv2.BORDER_CONSTANT, value=255)
-        try:
-            t = pytesseract.image_to_string(crop, config="--psm 7 -c tessedit_char_whitelist=0123456789.):Qq").strip()
-        except Exception:
-            continue
-        if Q_RE.match(t):
+        # widen the window: OCR fragments ("." of "2.") must be re-read whole
+        cy = int(w.cy)
+        y0, y1 = max(0, cy - int(0.8 * text_h)), cy + int(0.8 * text_h)
+        x0 = max(0, int(w.x - 1.2 * text_h))
+        x1 = int(w.x + w.w + 1.0 * text_h)
+        nxt = [o.x for o in words if o is not w and abs(o.cy - w.cy) < 0.6 * text_h and o.x > w.x + w.w]
+        if nxt:
+            x1 = min(x1, min(nxt) - 2)
+        t = read_number_token(gray[y0:y1, x0:max(x0 + 2, x1)], w.text)
+        if t and Q_RE.match(t):
+            ys, xs_ = np.where(gray[y0:y1, x0:max(x0 + 2, x1)] < 128)
+            if len(xs_):
+                w.x, w.y = x0 + int(xs_.min()), y0 + int(ys.min())
+                w.w, w.h = int(xs_.max() - xs_.min() + 1), int(ys.max() - ys.min() + 1)
             w.text = t
             w.conf = max(w.conf, 0.7)
             changed = True
@@ -567,6 +616,24 @@ def analyze_layout(gray: np.ndarray, words: Optional[list[Word]] = None, page_in
             if o is not None and not any(Box(w.x, w.y, w.w, w.h).iou(m.box) > 0 for m in assigned[o]["marks"]):
                 assigned[o]["tf"].append(w)
 
+    # A circled True/False word is often misread ("Te"): if only one of the
+    # pair was found, accept a same-row word that resembles its partner.
+    from ..grading.normalize import similarity
+    for idx, a in assigned.items():
+        if len(a["tf"]) != 1 or a["marks"]:
+            continue
+        w0 = a["tf"][0]
+        k0 = TF_WORDS[w0.text.strip().strip(".:()").lower()]
+        partner = "false" if k0 == "T" else "true"
+        cell = cells[idx][1]
+        for w in words:
+            if w is w0 or abs(w.cy - w0.cy) > 0.6 * text_h or not cell.contains_pt(w.cx, w.cy):
+                continue
+            t = re.sub(r"[^a-z]", "", w.text.lower())
+            if t and (similarity(t, partner) >= 0.5 or (t[0] == partner[0] and len(t) <= 6)):
+                a["tf"].append(Word(partner.capitalize(), min(w.conf, 0.6), w.x, w.y, w.w, w.h))
+                break
+
     questions: list[dict[str, Any]] = []
     for idx, (q, cell, ci) in enumerate(cells):
         a = assigned[idx]
@@ -577,7 +644,7 @@ def analyze_layout(gray: np.ndarray, words: Optional[list[Word]] = None, page_in
         options: list[str] = []
         if a["marks"]:
             ms = sorted(a["marks"], key=lambda m: (round(m.box.cy / (1.5 * text_h)), m.box.x))
-            labels = [m.label for m in ms]
+            labels = infer_labels([m.label for m in ms])
             if any(l is None for l in labels) or len(set(labels)) != len(labels):
                 labels = [chr(ord("A") + i) for i in range(len(ms))]
                 reasons.append("Option letters were not printed/readable; assigned A, B, C… in reading order.")

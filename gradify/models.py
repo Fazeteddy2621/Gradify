@@ -121,6 +121,9 @@ class AnswerKey(Base):
     source_document_id: Mapped[Optional[str]] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
     layout_id: Mapped[Optional[str]] = mapped_column(ForeignKey("layouts.id", ondelete="SET NULL"), nullable=True)
     name_region: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Page images that student work is aligned to (from the key document or a saved layout)
+    template_pages: Mapped[list[str]] = mapped_column(JSON, default=list)
+    template_has_answers: Mapped[bool] = mapped_column(Boolean, default=True)
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     detection_report: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -173,6 +176,7 @@ class Submission(Base):
     student_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     detected_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     detected_name_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    name_source: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # teacher|filename|ocr
     page_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     page_map: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # template page idx -> {page_id, alignment}
     # queued|processing|needs_review|graded|finalized|failed
